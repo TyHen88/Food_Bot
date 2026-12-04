@@ -24,6 +24,7 @@ mis-prices every invoice that quotes it.
 """
 
 import logging
+import math
 import re
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -340,6 +341,69 @@ def to_khr(usd: float, rate: float, rounding: Optional[int] = None) -> int:
 def format_khr(amount: int) -> str:
     """Riel with thousands separators and the riel sign, e.g. "7,100៛"."""
     return f"{int(amount):,}៛"
+
+
+def format_usd(amount: float) -> str:
+    """Dollars with thousands separators and at least 2 decimals, e.g. "$2.36"."""
+    val = float(amount or 0)
+    if abs(val - round(val, 2)) < 1e-9:
+        return f"${val:,.2f}"
+    return f"${val:,.4f}".rstrip("0").rstrip(".")
+
+
+_KHMER_DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩＄", "0123456789$")
+_USD_UNIT_SET = frozenset({"$", "usd", "us$", "usd$", "dollar", "dollars", "ដុល្លារ"})
+_KHR_UNIT_SET = frozenset({"៛", "khr", "riel", "riels", "r", "រៀល"})
+_AMOUNT_RE = re.compile(
+    r"^\s*"
+    r"(?P<prefix>us\$|usd\$|usd|khr|riels?|dollars?|ដុល្លារ|រៀល|\$|៛)?\s*"
+    r"(?P<number>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*"
+    r"(?P<suffix>us\$|usd\$|usd|khr|riels?|dollars?|ដុល្លារ|រៀល|\$|៛|r)?"
+    r"\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_amount(text: str) -> Optional[Tuple[float, str]]:
+    """Parse a user-supplied currency amount into ``(amount, currency)``.
+
+    Supports USD (``$2.36``, ``2.36$``, ``2.36 USD``, or plain ``2.36``) and
+    KHR (``10000៛``, ``10,000 khr``, ``10000 riel``, ``10000r``, ``១០០០០ រៀល``),
+    including Khmer numerals. Returns ``None`` for invalid, zero, negative, or
+    conflicting-currency inputs.
+    """
+    cleaned = str(text or "").translate(_KHMER_DIGITS).strip()
+    if not cleaned:
+        return None
+    match = _AMOUNT_RE.match(cleaned)
+    if not match:
+        return None
+
+    prefix = (match.group("prefix") or "").lower()
+    suffix = (match.group("suffix") or "").lower()
+
+    def _unit_currency(unit: str) -> Optional[str]:
+        if not unit:
+            return None
+        if unit in _USD_UNIT_SET:
+            return "USD"
+        if unit in _KHR_UNIT_SET:
+            return "KHR"
+        return None
+
+    pre_cur = _unit_currency(prefix)
+    suf_cur = _unit_currency(suffix)
+    if pre_cur and suf_cur and pre_cur != suf_cur:
+        return None
+    currency = pre_cur or suf_cur or "USD"
+
+    try:
+        amount = float(match.group("number").replace(",", ""))
+    except ValueError:
+        return None
+    if not math.isfinite(amount) or amount <= 0 or amount > 1_000_000_000_000:
+        return None
+    return amount, currency
 
 
 def format_rate(rate: float) -> str:

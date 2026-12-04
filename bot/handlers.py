@@ -1149,7 +1149,11 @@ async def handle_ai_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
 
 async def handle_exchange_rate_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """`/exchange_rate` — the National Bank of Cambodia's official rate.
+    """`/exchange_rate [amount]` — NBC official rate, or convert an amount.
+
+    Without an amount, displays the National Bank of Cambodia's official rate.
+    With an amount (e.g. `/exchange_rate $2.36`, `/exchange_rate@bizeating_bot $2.36`,
+    `/exchange_rate 10000៛`), converts it using the stored NBC rate.
 
     Answers from the stored rate (refreshed daily by the scheduler), so it
     never waits on nbc.gov.kh. NBC doesn't publish at weekends or on
@@ -1158,6 +1162,29 @@ async def handle_exchange_rate_command(update: Update, context: ContextTypes.DEF
     """
     if not update.message:
         return
+
+    raw_text = (update.message.text or update.message.caption or "").strip()
+    parts = _split_command_args(raw_text, 2)
+    first_token = parts[0] if parts else ""
+    if "@" in first_token and context.bot and context.bot.username:
+        mentioned = first_token.split("@", 1)[1].lower()
+        if mentioned != context.bot.username.lower():
+            return
+
+    raw_arg = parts[1].strip() if len(parts) > 1 else ""
+    parsed = None
+    if raw_arg:
+        parsed = exchange.parse_amount(raw_arg)
+        if not parsed:
+            await update.message.reply_text(
+                "❓ I couldn't read that amount.\n\n"
+                "Examples:\n"
+                "• `/exchange_rate` — show today's official rate\n"
+                "• `/exchange_rate $2.36` — convert USD to KHR\n"
+                "• `/exchange_rate 10000៛` — convert KHR to USD",
+                parse_mode="Markdown",
+            )
+            return
 
     row = await exchange.current()
     if not row:
@@ -1168,20 +1195,63 @@ async def handle_exchange_rate_command(update: Update, context: ContextTypes.DEF
         )
         return
 
+    rate = float(row["usd_khr"])
     rate_date = row["rate_date"]
-    lines = [
-        "🏦 *National Bank of Cambodia — Official Exchange Rate*",
-        "",
-        f"📅 Date: *{rate_date}*",
-        f"💵 Rate: *{exchange.format_rate(row['usd_khr'])}*",
-        "",
-        # Invoice-style examples: rounded exactly as an invoice would round
-        # them, so the numbers here match what people are actually asked to
-        # pay. (A raw "$1 = 4,047៛" line would contradict the invoice.)
-        f"_On invoices:_ $1.00 ≈ {exchange.format_khr(exchange.to_khr(1, row['usd_khr']))} · "
-        f"$5.00 ≈ {exchange.format_khr(exchange.to_khr(5, row['usd_khr']))}",
-        f"_(riel rounded to the nearest {KHR_ROUNDING}៛)_" if KHR_ROUNDING > 1 else "",
-    ]
+
+    if parsed:
+        amount, currency = parsed
+        if currency == "USD":
+            usd_str = exchange.format_usd(amount)
+            rounded_khr = exchange.to_khr(amount, rate)
+            exact_khr = amount * rate
+            exact_str = (
+                f"{round(exact_khr):,}៛"
+                if abs(exact_khr - round(exact_khr)) < 0.005
+                else f"{exact_khr:,.2f}៛"
+            )
+            lines = [
+                "💱 *Currency Conversion (NBC Official Rate)*",
+                "",
+                f"💵 *{usd_str}* ≈ *{exchange.format_khr(rounded_khr)}*",
+            ]
+            if KHR_ROUNDING > 1:
+                lines.append(
+                    f"_(exact: {exact_str} · rounded to the nearest {KHR_ROUNDING}៛)_"
+                )
+        else:
+            khr_str = (
+                f"{round(amount):,}៛"
+                if abs(amount - round(amount)) < 0.005
+                else f"{amount:,.2f}៛"
+            )
+            usd_val = exchange.khr_to_usd(amount, rate)
+            lines = [
+                "💱 *Currency Conversion (NBC Official Rate)*",
+                "",
+                f"💵 *{khr_str}* ≈ *${usd_val:,.2f}*",
+            ]
+
+        lines += [
+            "",
+            f"📅 Date: *{rate_date}*",
+            f"🏦 Rate: *{exchange.format_rate(rate)}*",
+        ]
+    else:
+        lines = [
+            "🏦 *National Bank of Cambodia — Official Exchange Rate*",
+            "",
+            f"📅 Date: *{rate_date}*",
+            f"💵 Rate: *{exchange.format_rate(rate)}*",
+            "",
+            # Invoice-style examples: rounded exactly as an invoice would round
+            # them, so the numbers here match what people are actually asked to
+            # pay. (A raw "$1 = 4,047៛" line would contradict the invoice.)
+            f"_On invoices:_ $1.00 ≈ {exchange.format_khr(exchange.to_khr(1, rate))} · "
+            f"$5.00 ≈ {exchange.format_khr(exchange.to_khr(5, rate))}",
+        ]
+        if KHR_ROUNDING > 1:
+            lines.append(f"_(riel rounded to the nearest {KHR_ROUNDING}៛)_")
+
     if rate_date != exchange.today().isoformat():
         lines += [
             "",
@@ -1227,7 +1297,7 @@ def setup_handlers(application) -> None:
     application.add_handler(MessageHandler(filters.Regex(re.compile(r"^/(?:schedule[-_]list)", re.IGNORECASE)), handle_schedule_list_command))
     application.add_handler(MessageHandler(filters.Regex(re.compile(r"^/(?:schedule[-_]enable)", re.IGNORECASE)), handle_schedule_enable_command))
     application.add_handler(MessageHandler(filters.Regex(re.compile(r"^/(?:schedule[-_]disable)", re.IGNORECASE)), handle_schedule_disable_command))
-    application.add_handler(MessageHandler(filters.Regex(re.compile(r"^/(?:exchange[-_]rate)", re.IGNORECASE)), handle_exchange_rate_command))
+    application.add_handler(MessageHandler(filters.Regex(re.compile(r"^/(?:exchange[-_]rate)(?:@\w+)?(?:\s|$)", re.IGNORECASE)), handle_exchange_rate_command))
 
     # General message handler (handles food menus, payment receipts, etc.)
     application.add_handler(MessageHandler(filters.TEXT, handle_message))

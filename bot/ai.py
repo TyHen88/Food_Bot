@@ -352,7 +352,7 @@ FEATURE_GUIDE = """HOW ORDERING WORKS
 4. From the Orders page in the Mini App, an admin enters prices and sends the invoice to the group — it lists each person's dishes, their share, the grand total, and the payer's KHQR to scan.
 
 COMMANDS (everyone)
-/start — welcome & instructions · /app — open the Mini App · /subscribe and /unsubscribe — turn the daily reminder on/off for the chat · /vongsa — Vongsa's payment KHQR · /ty — Ty's payment KHQR · /exchange_rate — the National Bank of Cambodia's official USD/KHR rate · /ai <question> — ask this assistant directly in chat
+/start — welcome & instructions · /app — open the Mini App · /subscribe and /unsubscribe — turn the daily reminder on/off for the chat · /vongsa — Vongsa's payment KHQR · /ty — Ty's payment KHQR · /exchange_rate [amount] — the National Bank of Cambodia's official USD/KHR rate, or convert an amount (e.g. /exchange_rate $2.36 or /exchange_rate 10000៛) · /ai <question> — ask this assistant directly in chat
 COMMANDS (admins)
 /admin — open the admin panel · /set — update a setting · /schedule_list, /schedule_enable, /schedule_disable — manage scheduled reminders
 
